@@ -104,10 +104,13 @@ export class TraceBook {
     this.changed();
   }
 
-  fail(row, error) {
+  fail(row, error, useful = 0) {
     row.state = error.name === 'AbortError' ? 'aborted' : 'error';
     row.error = error.message || '读取失败';
     row.end = performance.now();
+    if (useful > 0) {
+      row.useful = useful;
+    }
     this.changed();
   }
 

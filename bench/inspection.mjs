@@ -30,11 +30,13 @@ export class Inspection {
 
   readings(directory, store) {
     return this.entries(directory).map((entry) => {
-      const { state, page, error } = store.state(entry.id);
+      const { state, page, error, partial } = store.state(entry.id);
       return {
         entry,
         state,
         error,
+        partial: Boolean(partial),
+        notesReady: Boolean(partial?.notesPage),
         depthAverage: page ? averageDepth(page.notes.stations) : null,
         waterLevel: page?.notes.waterLevel,
         stationCount: page?.notes.stations.length ?? 0,

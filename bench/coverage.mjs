@@ -12,7 +12,8 @@ export function sectorCoverage(directory, store) {
       coveredBytes: 0,
       cells: [],
     };
-    const { state, error } = store.state(entry.id);
+    const record = store.state(entry.id);
+    const { state, error } = record;
     sector.sheetCount += 1;
     sector.dataBytes += entry.bytes;
     if (state === 'ready') {
@@ -23,6 +24,8 @@ export function sectorCoverage(directory, store) {
       entry,
       state,
       error,
+      partial: Boolean(record.partial),
+      notesReady: Boolean(record.partial?.notesPage),
       target: String(entry.ordinal),
     });
     sectors.set(entry.sector, sector);
@@ -47,7 +50,8 @@ export function coveredBy(sector, selection) {
 }
 
 export function sectionHint(cell, labels) {
-  const { entry, state, error } = cell;
+  const { entry, state, error, partial } = cell;
   const status = labels[state] ?? state;
-  return entry.title + ' · 卷内第 ' + entry.ordinal + ' 张 · ' + status + (error ? ' · ' + error : '');
+  return entry.title + ' · 卷内第 ' + entry.ordinal + ' 张 · ' + status
+    + (partial ? '（已保住部分连续字节，可续读）' : '') + (error ? ' · ' + error : '');
 }

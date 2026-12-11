@@ -11,6 +11,7 @@ const statuses = new Map([
   ['unverified', '待同版'],
   ['record', '记录不完整'],
   ['duplicate', '重复'],
+  ['image-pending', '图件待补'],
 ]);
 
 export class HandoffCheckPane {
@@ -54,7 +55,8 @@ export class HandoffCheckPane {
     this.lastDirectory = this.directory();
     try {
       const result = checkHandoff(this.packet, this.lastDirectory);
-      const counts = '核对相符 ' + result.accepted + '／随件 ' + result.included + '／列缺 ' + result.missing;
+      const counts = '核对相符 ' + result.accepted + '／随件 ' + result.included + '／列缺 ' + result.missing
+        + (result.imagePending ? '／图件待补 ' + result.imagePending : '');
       setText(this.summary, result.heading + ' · ' + counts);
       this.output.replaceChildren(
         ...result.overview.map((text) => element('li', { text, className: 'small' })),

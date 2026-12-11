@@ -41,7 +41,11 @@ export function syncReadControls(bind, desk, position) {
   if (document.activeElement !== bind.ordinal) bind.ordinal.value = String(position.first.ordinal);
   bind.ordinal.max = desk.volume.directory.pages.length;
   const totals = progressFor(desk.window.entries(), desk.store);
-  const summary = totals.ready + ' 可读 · ' + totals.reading + ' 读取中 · ' + totals.error + ' 未交付';
+  const partialCount = desk.window.entries()
+    .filter((entry) => Boolean(desk.store.state(entry.id).partial)).length;
+  const errorCount = totals.error - partialCount;
+  const summary = totals.ready + ' 可读 · ' + totals.reading + ' 读取中 · '
+    + (partialCount ? partialCount + ' 部分已收 · ' : '') + errorCount + ' 未交付';
   setText(bind.progress, summary);
   setText(bind.available, spanText(availableSpans(desk.volume.directory, desk.store)));
 }
@@ -83,11 +87,13 @@ export class CatalogPane {
 
     const visible = new Set(desk.window.entries().map((entry) => entry.id));
     for (const [id, row] of this.rows) {
-      const state = desk.store.state(id).state;
+      const record = desk.store.state(id);
+      const state = record.state;
       row.root.dataset.state = state;
+      row.root.dataset.partial = record.partial ? 'yes' : 'no';
       row.root.dataset.window = visible.has(id) ? 'yes' : 'no';
       row.checkbox.checked = desk.inspection.members.has(id);
-      setText(row.state, rowState(state));
+      setText(row.state, record.partial ? '部分已收' : rowState(state));
     }
 
     if (desk.labelMatches !== this.matches) {
@@ -127,19 +133,25 @@ export class SearchPane {
 }
 
 function comparisonCard(reading) {
-  const { entry, state, stationCount, waterLevel, depthAverage, error } = reading;
-  const status = element('p', { className: 'state', text: rowState(state) });
+  const { entry, state, stationCount, waterLevel, depthAverage, error, notesReady } = reading;
+  const statusText = notesReady ? '部分已收 · 正文可交接' : rowState(state);
+  const status = element('p', { className: 'state', text: statusText });
   const root = element('div', {
     className: 'comparison-card',
-    dataset: { comparison: entry.id, state },
+    dataset: { comparison: entry.id, state, partial: notesReady ? 'notes-ready' : 'no' },
   }, [element('strong', { text: entry.label + ' · ' + entry.title }), status]);
   if (state === 'ready') {
     root.append(
       element('p', { text: waterLevel }),
       element('p', { text: stationCount + ' 记录 · 平均水深 ' + depthAverage.toFixed(2) + ' m' }),
     );
-  } else if (error) {
-    root.append(element('p', { text: error }), button('重读该页', 'retry', entry.id));
+  } else {
+    if (notesReady) {
+      root.append(button('正文交接', 'notes', entry.id));
+    }
+    if (error) {
+      root.append(element('p', { text: error }), button('重读该页', 'retry', entry.id));
+    }
   }
   return root;
 }

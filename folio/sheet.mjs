@@ -49,7 +49,7 @@ export function encodeSheet({ width, height, notes, pixels }) {
   return bytes;
 }
 
-export function decodeSheet(bytes, entry) {
+export function parseSheetHeader(bytes) {
   requireFormat(bytes.length >= SHEET_HEADER_BYTES, '页首未读完整');
   expectMagic(bytes, PAGE_MAGIC, '图页');
   const header = binaryView(bytes);
@@ -61,15 +61,56 @@ export function decodeSheet(bytes, entry) {
   validateDimensions(width, height);
   requireFormat(layout === 1, '该页栅格布局不受支持');
   requireFormat(notesLength > 0 && notesLength <= MAX_NOTES_BYTES && pixelLength === width * height, '页体布局无效');
-  const pixelsAt = SHEET_HEADER_BYTES + notesLength;
-  requireFormat(bytes.length === pixelsAt + pixelLength, '页体没有完整到达');
-  const notes = validateNotes(decodeJson(bytes.subarray(SHEET_HEADER_BYTES, pixelsAt), '图页正文'), width, height);
+  const notesAt = SHEET_HEADER_BYTES;
+  const notesEnd = notesAt + notesLength;
+  const pixelsAt = notesEnd;
+  return { width, height, notesLength, pixelLength, layout, notesAt, notesEnd, pixelsAt };
+}
+
+export function decodeSheetNotes(notesBytes, width, height) {
+  return validateNotes(decodeJson(notesBytes, '图页正文'), width, height);
+}
+
+// Inspect a contiguous page-relative prefix (for example the bytes kept from a
+// short read). The notes region sits immediately after the 32-byte header, so
+// once `notesEnd` is covered the body is complete; it is only accepted as
+// handed-off text when the same structural validation as a full decode passes.
+export function inspectSheetPrefix(prefix) {
+  if (!(prefix instanceof Uint8Array) || prefix.length < SHEET_HEADER_BYTES) {
+    return null;
+  }
+  const head = parseSheetHeader(prefix);
+  const notesComplete = prefix.length >= head.notesEnd;
+  let notes = null;
+  let notesError = '';
+  if (notesComplete) {
+    try {
+      notes = decodeSheetNotes(prefix.subarray(head.notesAt, head.notesEnd), head.width, head.height);
+    } catch (error) {
+      notesError = error?.message ?? '图页正文无效';
+    }
+  }
+  return {
+    ...head,
+    prefixLength: prefix.length,
+    notesComplete,
+    notes,
+    notesError,
+    pixelsReceived: Math.max(0, prefix.length - head.pixelsAt),
+    pixelsComplete: prefix.length >= head.pixelsAt + head.pixelLength,
+  };
+}
+
+export function decodeSheet(bytes, entry) {
+  const head = parseSheetHeader(bytes);
+  requireFormat(bytes.length === head.pixelsAt + head.pixelLength, '页体没有完整到达');
+  const notes = decodeSheetNotes(bytes.subarray(head.notesAt, head.notesEnd), head.width, head.height);
   return {
     entry,
     notes,
-    width,
-    height,
-    pixels: bytes.subarray(pixelsAt),
+    width: head.width,
+    height: head.height,
+    pixels: bytes.subarray(head.pixelsAt),
     bytes: bytes.length,
   };
 }

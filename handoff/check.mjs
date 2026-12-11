@@ -40,6 +40,12 @@ function hasEntryData(entry) {
     && entry.position > 0;
 }
 
+function imagePending(entry) {
+  return entry?.imageDelivered === false
+    || entry?.raster?.delivered === false
+    || entry?.delivery?.imageDelivered === false;
+}
+
 function textIsUsable(text) {
   return typeof text?.summary === 'string'
     && text.summary.trim().length > 0
@@ -87,6 +93,10 @@ export function checkHandoff(packet, current) {
   if (!included.length) {
     overview.push('交接单没有可阅读的正文。');
   }
+  const pendingImageCount = included.filter(imagePending).length;
+  if (pendingImageCount > 0) {
+    overview.push(pendingImageCount + ' 张图只有已核实正文，栅格图件尚未交付。');
+  }
 
   const seen = new Set();
   const rows = [];
@@ -106,17 +116,32 @@ export function checkHandoff(packet, current) {
     } else if (!textIsUsable(entry.text)) {
       rows.push(report('record', label, '正文或测点资料不完整'));
     } else if (sameEdition) {
-      rows.push(compareDescriptor(entry, current));
+      const compared = compareDescriptor(entry, current);
+      if (compared.code !== 'checked') {
+        rows.push(compared);
+      } else if (imagePending(entry)) {
+        rows.push(report(
+          'image-pending',
+          label,
+          '正文与页地址、指纹和目录相符；栅格图件尚未交付，补齐后才能出图',
+        ));
+      } else {
+        rows.push(compared);
+      }
+    } else if (imagePending(entry)) {
+      rows.push(report('unverified', label, '正文可读但图件尚未交付，等待同版目录核对页地址'));
     } else {
       rows.push(report('unverified', label, '正文可读，等待同版目录核对页地址'));
     }
   }
 
   const accepted = rows.filter((row) => row.code === 'checked').length;
+  const imagePendingRows = rows.filter((row) => row.code === 'image-pending').length;
   return {
     heading: packet.volume.title + ' · ' + (packet.volume.edition ?? '版次未填'),
     overview,
     accepted,
+    imagePending: imagePendingRows,
     included: included.length,
     missing: missing.length,
     rows,

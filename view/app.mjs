@@ -56,13 +56,21 @@ function handlePacket(which) {
   const isWindow = which === 'window';
   const requested = isWindow ? desk.window.entries() : desk.inspection.entries(directory);
   const ready = isWindow ? desk.windowReady() : desk.inspection.ready(directory, desk.store);
-  const packet = makeHandoff(directory, requested, ready, which);
+  const readyIds = new Set(ready.map((page) => page.entry.id));
+  // Pages interrupted mid-stream but with verified notes still join the packet
+  // as text-only sheets; the packet marks their image as not delivered.
+  const partialNotes = requested
+    .filter((entry) => !readyIds.has(entry.id))
+    .map((entry) => desk.store.notesPage(entry.id))
+    .filter(Boolean);
+  const packet = makeHandoff(directory, requested, ready, which, partialNotes);
   if (!packet.count.included) {
     desk.show('当前还没有可交接的页');
     return;
   }
   downloadHandoff(packet, directory);
-  desk.show('交接件含 ' + packet.count.included + ' 页，缺 ' + packet.count.missing + ' 页');
+  desk.show('交接件含 ' + packet.count.included + ' 页（其中正文已交、图件待补 '
+    + packet.imagePending.length + ' 页），缺 ' + packet.count.missing + ' 页');
 }
 
 async function runSheetAction(action, value) {
@@ -81,7 +89,15 @@ async function runSheetAction(action, value) {
     }
   } else if (action === 'notes') {
     const page = desk.store.ready(value);
-    if (page) downloadSheetNotes(directory, page);
+    if (page) {
+      downloadSheetNotes(directory, page);
+    } else {
+      const partialPage = desk.store.notesPage(value);
+      if (partialPage) {
+        downloadSheetNotes(directory, partialPage, { imageDelivered: false });
+        desk.show('已下载 ' + partialPage.entry.label + ' 的正文交接；该页图件尚未交付');
+      }
+    }
   } else if (action === 'image') {
     const canvas = sheets.canvas(value);
     if (canvas) {

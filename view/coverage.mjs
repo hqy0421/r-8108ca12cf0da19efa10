@@ -13,6 +13,7 @@ function cellButton(cell) {
   const control = button(cell.entry.label, 'jump', cell.target);
   control.title = sectionHint(cell, stateLabels);
   control.dataset.state = cell.state;
+  control.dataset.partial = cell.partial ? 'yes' : 'no';
   control.className = 'coverage-cell';
   control.setAttribute('aria-label', control.title);
   return control;

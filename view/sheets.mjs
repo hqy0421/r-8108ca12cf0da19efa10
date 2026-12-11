@@ -1,5 +1,5 @@
 
-import { stateLabels } from '../bench/measure.mjs';
+import { stateLabels, readableBytes } from '../bench/measure.mjs';
 import { button, element } from './dom.mjs';
 import { drawMap } from './draw.mjs';
 
@@ -39,6 +39,32 @@ function sheetBody(page) {
   ]);
 }
 
+// Text-only view for a page whose notes were fully recovered and validated from
+// the retained prefix while the raster tail is still missing.
+function notesBody(notesPage, partial) {
+  const description = [
+    element('p', { text: notesPage.notes.summary, dataset: { paragraph: 0 } }),
+    ...notesPage.notes.paragraphs.map((text, index) => element('p', {
+      text,
+      dataset: { paragraph: index + 1 },
+    })),
+  ];
+  const pending = element('div', { className: 'image-pending' }, [
+    element('strong', { text: '图件尚未交付' }),
+    element('p', {
+      text: '本页正文已完整并核实，可先点“正文交接”下载；已保留前 '
+        + readableBytes(partial.received) + ' 连续字节，重读只补取同一页欠缺的后段，收齐后照常出图。',
+    }),
+  ]);
+  const list = element('ul', { className: 'station-list' }, notesPage.notes.stations.map(stationNode));
+  return element('div', { className: 'sheet-details sheet-notes-only' }, [
+    ...description,
+    pending,
+    element('p', { text: notesPage.notes.waterLevel }),
+    list,
+  ]);
+}
+
 function createSheet(entry) {
   const actions = element('div', { className: 'sheet-actions' });
   const heading = element('div', {}, [
@@ -50,29 +76,63 @@ function createSheet(entry) {
     className: 'sheet',
     dataset: { sheet: entry.id, ordinal: entry.ordinal },
   }, [element('header', {}, [heading, actions]), body]);
-  return { root, actions, body, state: undefined, page: null, error: '' };
+  return { root, actions, body, state: undefined, page: null, error: '', partialKey: '' };
+}
+
+function partialKey(record) {
+  return record.partial
+    ? record.partial.received + ':' + (record.partial.notesPage ? 'notes' : 'bytes')
+    : '';
 }
 
 function showSheet(slot, entry, record, mode) {
   slot.root.dataset.mode = mode;
-  if (slot.state === record.state && slot.page === record.page && slot.error === record.error) {
+  const signature = partialKey(record);
+  if (slot.state === record.state && slot.page === record.page
+      && slot.error === record.error && slot.partialKey === signature) {
     return;
   }
   slot.root.dataset.state = record.state;
+  if (record.partial) {
+    slot.root.dataset.partial = record.partial.notesPage ? 'notes-ready' : 'bytes';
+  } else {
+    delete slot.root.dataset.partial;
+  }
   slot.state = record.state;
   slot.page = record.page;
   slot.error = record.error;
+  slot.partialKey = signature;
   const actions = [button('复制定位', 'link', entry.id)];
   if (record.page) {
     actions.push(button('正文交接', 'notes', entry.id), button('下载图件', 'image', entry.id));
     slot.body.replaceChildren(sheetBody(record.page));
   } else {
     const reason = record.error ? ' · ' + record.error : '';
-    slot.body.replaceChildren(element('p', {
+    const status = element('p', {
       className: 'sheet-status',
       text: stateLabels[record.state] + reason,
-    }));
-    if (record.state === 'error') actions.push(button('重读该页', 'retry', entry.id));
+    });
+    const children = [status];
+    if (record.partial) {
+      const partial = record.partial;
+      children.push(element('p', {
+        className: 'sheet-partial-progress small',
+        text: '已保住本页连续字节 ' + readableBytes(partial.received) + '／' + readableBytes(partial.total)
+          + (partial.notesComplete ? '；正文已完整并核实，可先交接' : '；正文尚未收齐'),
+      }));
+      if (partial.notesPage) {
+        children.push(notesBody(partial.notesPage, partial));
+      }
+    }
+    slot.body.replaceChildren(...children);
+    if (record.state === 'error') {
+      // The body handoff entry exists as soon as the recovered notes verify,
+      // even though the image is not ready.
+      if (record.partial?.notesPage) {
+        actions.push(button('正文交接', 'notes', entry.id));
+      }
+      actions.push(button('重读该页', 'retry', entry.id));
+    }
   }
   slot.actions.replaceChildren(...actions);
 }
